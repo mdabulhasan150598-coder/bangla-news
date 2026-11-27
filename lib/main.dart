@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:webview_flutter/webview_flutter.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 void main() => runApp(const BanglaNewsApp());
 
@@ -87,7 +88,32 @@ class DirectoryPage extends StatefulWidget {
 class _DirectoryPageState extends State<DirectoryPage> {
   String selected = 'সব';
   String query = '';
+  bool showingFavorites = false;
+  bool showingHistory = false;
+  Set<String> favorites = {};
+  List<String> history = [];
   final search = TextEditingController();
+
+  @override
+  void initState() { super.initState(); _loadSavedData(); }
+
+  Future<void> _loadSavedData() async {
+    final prefs = await SharedPreferences.getInstance();
+    if (!mounted) return;
+    setState(() {
+      favorites = (prefs.getStringList('favorites') ?? []).toSet();
+      history = prefs.getStringList('reading_history') ?? [];
+    });
+  }
+
+  Future<void> _toggleFavorite(MediaItem item) async {
+    final prefs = await SharedPreferences.getInstance();
+    setState(() {
+      if (favorites.contains(item.name)) { favorites.remove(item.name); }
+      else { favorites.add(item.name); }
+    });
+    await prefs.setStringList('favorites', favorites.toList());
+  }
 
   @override
   void dispose() { search.dispose(); super.dispose(); }
@@ -95,7 +121,8 @@ class _DirectoryPageState extends State<DirectoryPage> {
   List<MediaItem> get filtered => media.where((m) {
     final categoryMatch = selected == 'সব' || m.category == selected;
     final q = query.trim().toLowerCase();
-    return categoryMatch && (q.isEmpty || m.name.toLowerCase().contains(q) || m.location.toLowerCase().contains(q));
+    final modeMatch = showingFavorites ? favorites.contains(m.name) : showingHistory ? history.contains(m.name) : true;
+    return categoryMatch && modeMatch && (q.isEmpty || m.name.toLowerCase().contains(q) || m.location.toLowerCase().contains(q));
   }).toList();
 
   IconData categoryIcon(String category) {
@@ -111,7 +138,14 @@ class _DirectoryPageState extends State<DirectoryPage> {
     }
   }
 
-  void openMedia(MediaItem item) {
+  Future<void> openMedia(MediaItem item) async {
+    final prefs = await SharedPreferences.getInstance();
+    history.remove(item.name);
+    history.insert(0, item.name);
+    if (history.length > 40) history = history.take(40).toList();
+    await prefs.setStringList('reading_history', history);
+    if (!mounted) return;
+    setState(() {});
     Navigator.of(context).push(MaterialPageRoute(builder: (_) => MediaWebPage(item: item)));
   }
 
@@ -133,6 +167,10 @@ class _DirectoryPageState extends State<DirectoryPage> {
             Text('বাংলাদেশের মিডিয়া ডিরেক্টরি', style: TextStyle(fontSize: 10, color: Color(0xFF7C8792))),
           ]),
         ]),
+        actions: [
+          IconButton(tooltip: 'পড়ার ইতিহাস', onPressed: () => setState(() { showingHistory = !showingHistory; showingFavorites = false; selected = 'সব'; }), icon: Icon(Icons.history_rounded, color: showingHistory ? const Color(0xFF147D72) : const Color(0xFF52606D))),
+          IconButton(tooltip: 'প্রিয় সংবাদমাধ্যম', onPressed: () => setState(() { showingFavorites = !showingFavorites; showingHistory = false; selected = 'সব'; }), icon: Icon(showingFavorites ? Icons.favorite_rounded : Icons.favorite_border_rounded, color: showingFavorites ? const Color(0xFF147D72) : const Color(0xFF52606D))),
+        ],
       ),
       body: Column(children: [
         Container(
@@ -178,7 +216,7 @@ class _DirectoryPageState extends State<DirectoryPage> {
         Padding(
           padding: const EdgeInsets.fromLTRB(18, 7, 18, 11),
           child: Row(children: [
-            const Expanded(child: Text('সংবাদমাধ্যম', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: Color(0xFF17212B), letterSpacing: -0.3))),
+            Expanded(child: Text(showingFavorites ? 'প্রিয় সংবাদমাধ্যম' : showingHistory ? 'সম্প্রতি পড়েছেন' : 'সংবাদমাধ্যম', style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: Color(0xFF17212B), letterSpacing: -0.3))),
             Container(padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
               decoration: BoxDecoration(color: const Color(0xFFE8F4F1), borderRadius: BorderRadius.circular(20)),
               child: Text('${items.length}টি', style: const TextStyle(color: Color(0xFF147D72), fontSize: 11, fontWeight: FontWeight.w800))),
@@ -213,6 +251,7 @@ class _DirectoryPageState extends State<DirectoryPage> {
                             const SizedBox(height: 4),
                             Text(item.location + '  ·  ' + item.category, style: const TextStyle(fontSize: 10, color: Color(0xFF8A959F))),
                           ])),
+                          IconButton(tooltip: favorites.contains(item.name) ? 'প্রিয় তালিকা থেকে সরান' : 'প্রিয় তালিকায় রাখুন', onPressed: () => _toggleFavorite(item), icon: Icon(favorites.contains(item.name) ? Icons.favorite_rounded : Icons.favorite_border_rounded, color: favorites.contains(item.name) ? const Color(0xFFE45B70) : const Color(0xFF9AA5AE), size: 21)),
                           const Icon(Icons.chevron_right_rounded, size: 22, color: Color(0xFF9AA5AE)),
                         ]),
                       ),
@@ -225,7 +264,7 @@ class _DirectoryPageState extends State<DirectoryPage> {
           width: double.infinity,
           color: Colors.white,
           padding: const EdgeInsets.fromLTRB(12, 10, 12, 12),
-          child: const Text('পছন্দের সংবাদমাধ্যমে চাপ দিন  ·  ওয়েবসাইট অ্যাপের ভেতরেই খুলবে', textAlign: TextAlign.center, style: TextStyle(fontSize: 9, color: Color(0xFF89949E))),
+          child: Text(showingFavorites ? 'আপনার সংরক্ষিত প্রিয় সংবাদমাধ্যম' : showingHistory ? 'আপনার পড়ার সাম্প্রতিক ইতিহাস' : 'ওয়েবসাইট অ্যাপের ভেতরেই খুলবে', textAlign: TextAlign.center, style: const TextStyle(fontSize: 9, color: Color(0xFF89949E))),
         ),
       ]),
     );
