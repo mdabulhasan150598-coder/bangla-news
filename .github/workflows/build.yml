@@ -43,7 +43,7 @@ jobs:
           PY
       - name: Add app dependencies
         working-directory: bangla_news_app
-        run: flutter pub add webview_flutter
+        run: flutter pub add webview_flutter shared_preferences
       - name: Copy application source
         run: |
           mkdir -p bangla_news_app/lib
